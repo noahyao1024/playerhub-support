@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "scope": "Playerhub self-built VLCKit SDK: arm64 iOS and tvOS, device and simulator, minimum OS 18.0",
+  "wrapperRepository": "https://code.videolan.org/videolan/VLCKit.git",
+  "wrapperCommit": "e8ed62f40c87dd5c5ed73812da8fa6a7bc1e58aa",
+  "nativeRepository": "https://code.videolan.org/videolan/vlc.git",
+  "nativeBaseCommit": "c9628afc4b221b171ec2d9e028782b9eb1247426",
+  "nativeBaseCommitTree": "bb50020284620edfcd92b68add64c124a26db56f",
+  "wrapperNativePatches": [
+    {
+      "path": "libvlc/patches/0001-Revert-contrib-live555-update-to-2022.07.14.patch",
+      "sha256": "a96e38a3b66fc9933a760ea745e347690497e6d45d1e338ef4f649cc90a59e98"
+    },
+    {
+      "path": "libvlc/patches/0002-contrib-use-live555-version-that-is-compatible-with-.patch",
+      "sha256": "917422ce61445acaa4e0ebcd4ace4f3498a0b0386c0926c304f31f7ed632e1b8"
+    },
+    {
+      "path": "libvlc/patches/0003-modules-common-Use-the-full-module-name-as-MODULE_NA.patch",
+      "sha256": "8033c4968f241845cee93a19990ed214777f04a4ebbb7f4d597df60aaa5e6c10"
+    },
+    {
+      "path": "libvlc/patches/0004-http-access-retain-auth-struct-for-the-runtime-of-th.patch",
+      "sha256": "8aacc120e60abe4e7cbabdc05cddeece1f9fd898b20f274ae9f3dd901a097f53"
+    },
+    {
+      "path": "libvlc/patches/0005-access_output-file-Add-error-dialog-for-write-open.patch",
+      "sha256": "c5fa845a221fb3ddab533ed987777a6c863a5a31b4882a3df3ab7ec1c81474d7"
+    },
+    {
+      "path": "libvlc/patches/0006-http-add-vlc_http_cookies_clear.patch",
+      "sha256": "a33d821296dabbd1d3cf6dba18863490082ad0c2b2736de467620a948450796a"
+    },
+    {
+      "path": "libvlc/patches/0007-contrib-ffmpeg-use-audiotoolbox-on-iOS-for-AC-3.patch",
+      "sha256": "f16b739995b13714e507c5c803c22ba6f7c4acaedc6a52083608e4426bd54769"
+    },
+    {
+      "path": "libvlc/patches/0008-Add-property-to-configure-an-http-access-token.patch",
+      "sha256": "61e4977fca515873e1c5b6d4f7883639b697177d26db880990052e13ea36b241"
+    },
+    {
+      "path": "libvlc/patches/0009-contrib-ffmpeg-fix-cross-compilation-for-macOS-on-ma.patch",
+      "sha256": "a4c076e04ac113618aaf9267d4ec322557da6eff09b4ec115e832e51ceac3fcf"
+    },
+    {
+      "path": "libvlc/patches/0010-libvlc_media-add-cookie_jar-API.patch",
+      "sha256": "1aae5643253613c867fb0a4a5cdcfecabeefff06e7358e09ca243fa312c2d15e"
+    },
+    {
+      "path": "libvlc/patches/0011-extras-tools-prefer-shasum-over-sha512sum.patch",
+      "sha256": "7621af647996b9e2f95b02079cf1f6b84c0b99ef04f391a148129c11dbf4573f"
+    },
+    {
+      "path": "libvlc/patches/0012-json-use-function-pointers-to-avoid-duplicate-symbol.patch",
+      "sha256": "480756c81c8a4e738556012e44544e9e869aceeb3f1e177f3347b67adc30f130"
+    },
+    {
+      "path": "libvlc/patches/0013-vlc_stream-add-STREAM_CAN_DOWNLOAD-control-query.patch",
+      "sha256": "37bdd506021218b6c4af7ced0990ac857c3d07d7c14672860680be4e1454ed0e"
+    },
+    {
+      "path": "libvlc/patches/0014-lib-add-libvlc_downloader-API.patch",
+      "sha256": "385a914e8bf40c55f27930d6d059ba0930cb5a12fa23660c2a8a7902da3321af"
+    },
+    {
+      "path": "libvlc/patches/0015-input-add-vlctest_-protocol.patch",
+      "sha256": "09caac45f36f4fa0f98e91f89cda67402f497c6edc9b85c831abd11927966fad"
+    },
+    {
+      "path": "libvlc/patches/0016-test-add-tests-for-libvlc_downloader.patch",
+      "sha256": "c1e85e8c2351850301f133ed8a28119f0389a07f595eab30e7873efbc8e3017c"
+    },
+    {
+      "path": "libvlc/patches/0017-doc-add-samples_libvlc_downloader.patch",
+      "sha256": "cf796e4a1b19c03acdc84655f7740570b2ac966cc7e5c36fbff8ddfd86cd4bdb"
+    },
+    {
+      "path": "libvlc/patches/0018-service-discovery-radio-sort-by-votes-in-descending-.patch",
+      "sha256": "f4efa63c23b9738b3141bc04dafafadfe46d9f3533ba73a540fa08517a1c35b8"
+    },
+    {
+      "path": "libvlc/patches/0019-service-discovery-radio-expose-stations-as-streams-a.patch",
+      "sha256": "6d3ecc8cb31588c16577b04bac069f3c5a660511c476cba535738b7f0e0d214d"
+    },
+    {
+      "path": "libvlc/patches/0020-package-macosx-force-dup3-pipe2-undetected-not-decla.patch",
+      "sha256": "b3927adf1bdc66650d7da192dccd795ff63adbe050c64974eb325b33b515dd91"
+    }
+  ],
+  "nativeBaseTree": "9b447757e1a9b00b6ce2078c083b0d83183a3ba2",
+  "replayPatches": [
+    {
+      "path": "native-framework-combined.patch",
+      "sha256": "d3fc9b994a0a9b19f54bfda558672c9139c6d74c223115565eec5fc96a429598"
+    },
+    {
+      "path": "native-contrib-gsm-cflags.patch",
+      "sha256": "14e90bb836f1f3a16607befeab8d0005aa4d9f6ab7904b8ddd84da000382a853"
+    },
+    {
+      "path": "native-ass-replay-scan-fix.patch",
+      "sha256": "f91325d8b881a7a1eafc8c5cf2d8208e341675798f204c9b4b5b5af431764332"
+    },
+    {
+      "path": "native-ass-replay-cue-index.patch",
+      "sha256": "942a9dbfc5347adda1aeccd94a094fdc6fadd0ddc154cced229f8be1c56bd6a8"
+    },
+    {
+      "path": "native-vsbd-flush-resume.patch",
+      "sha256": "1afdf298c353bbcad7c05597986bcc09e46642616fd5031de5ff465ff58822ce"
+    }
+  ],
+  "combinedTree": "49691b9e79a61bf1e7d5bd1118c7ba42676198c5",
+  "config": "native-framework-sdk.conf",
+  "configSHA256": "99dd16f3db0980c25bc910c29cdd70930f5fc366932b5c0be53050f33be178e5",
+  "slices": [
+    {
+      "libraryIdentifier": "ios-arm64-simulator",
+      "sdk": "iphonesimulator",
+      "arch": "arm64",
+      "minimumOS": "18.0"
+    },
+    {
+      "libraryIdentifier": "tvos-arm64-simulator",
+      "sdk": "appletvsimulator",
+      "arch": "arm64",
+      "minimumOS": "18.0"
+    },
+    {
+      "libraryIdentifier": "ios-arm64",
+      "sdk": "iphoneos",
+      "arch": "arm64",
+      "minimumOS": "18.0"
+    },
+    {
+      "libraryIdentifier": "tvos-arm64",
+      "sdk": "appletvos",
+      "arch": "arm64",
+      "minimumOS": "18.0"
+    }
+  ]
+}

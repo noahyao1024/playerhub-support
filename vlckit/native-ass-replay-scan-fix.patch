@@ -1,0 +1,205 @@
+diff --git a/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h b/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h
+index 890d0a147b7ebe9a39785f9718f71f0bcbb8eaab..5c8ed71d32519c23993062ee59f7ad5428a65de2 100644
+--- a/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h
++++ b/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h
+@@ -23,6 +23,8 @@ public:
+ struct AssSourceLimits {
+     size_t packets = 128, per_packet = 1048576, private_bytes = 65536,
+            total_bytes = 4194304, chunk_bytes = 16384;
++    // Kept header elements and frames of the requested track; other tracks' blocks are not kept.
++    size_t scan_elements = 131072, scan_frames = 65536;
+     unsigned milliseconds = 10000;
+ };
+ // DEMUX packet ticks before ES-out slave-source normalization, not decoder/system time.
+@@ -102,6 +104,7 @@ private:
+                                    const AssNativeWindowPredicate *predicate = nullptr) try {
+         if (!limits_.packets || !limits_.per_packet || !limits_.private_bytes || !limits_.total_bytes
+             || !limits_.chunk_bytes || limits_.chunk_bytes > UINT32_MAX
++            || !limits_.scan_elements || !limits_.scan_frames
+             || !limits_.milliseconds || limits_.milliseconds > 60000)
+             throw AssSourceError(AssSourceFailure::Limit);
+         requested_ = requested;
+@@ -109,8 +112,13 @@ private:
+         deadline_ = Clock::now() + std::chrono::milliseconds(limits_.milliseconds);
+         validate_source();
+         const auto fence = [&](uint64_t, size_t) { guard(); };
+-        const auto metadata = MatroskaMetadata(input_, {}, fence).scan();
+-        const auto blocks = MatroskaFrames(input_, metadata, {}, fence).scan();
++        // A whole-file catalogue of every track's blocks would cap the usable media length.
++        MetadataLimits metadata_limits;
++        metadata_limits.headers.elements = limits_.scan_elements;
++        FrameLimits frame_limits;
++        frame_limits.frames_total = limits_.scan_frames;
++        const auto metadata = MatroskaMetadata(input_, metadata_limits, fence, number).scan();
++        const auto blocks = MatroskaFrames(input_, metadata, frame_limits, fence).scan();
+         guard();
+         const auto track = std::find_if(metadata.tracks.begin(), metadata.tracks.end(),
+             [&](const TrackMetadata &value) { return value.number == number; });
+diff --git a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h
+index 63531cf3a716a4f714dcbc32658fc160004363e2..ed45fd602820520e1712f3a6b156516e1e8774bc 100644
+--- a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h
++++ b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h
+@@ -14,6 +14,7 @@
+ #include <array>
+ #include <cstring>
+ #include <functional>
++#include <optional>
+ #include <vector>
+ 
+ namespace playerhub::native_eval {
+@@ -39,8 +40,13 @@ struct ElementSpan {
+ class MatroskaHeaders final {
+ public:
+     using ReadObserver = std::function<void(uint64_t, size_t)>;
+-    MatroskaHeaders(ReadAtView &input, HeaderLimits limits = {}, ReadObserver observer = {})
+-        : input_(input), limits_(limits), observer_(std::move(observer)) {}
++    /* With block_track, blocks of other tracks are visited but not recorded, so the
++     * element limit counts what is kept rather than the length of the file. Each
++     * element header is then fetched with a single read of at most 12 bytes; any
++     * payload bytes in it are used only to decode a block's track number. */
++    MatroskaHeaders(ReadAtView &input, HeaderLimits limits = {}, ReadObserver observer = {},
++                     std::optional<uint64_t> block_track = std::nullopt)
++        : input_(input), limits_(limits), observer_(std::move(observer)), block_track_(block_track) {}
+ 
+     std::vector<ElementSpan> scan() {
+         if (!limits_.elements || !limits_.depth || !limits_.milliseconds || limits_.milliseconds > 60000)
+@@ -72,6 +78,20 @@ private:
+             const auto position = owner_.input_.getFilePointer();
+             if (position < begin_ || position > end_ || requested > end_ - position)
+                 throw HeaderError(HeaderFailure::Malformed);
++            if (owner_.block_track_) {
++                if (!loaded_) {
++                    const size_t window = static_cast<size_t>(end_ - begin_);
++                    owner_.input_.setFilePointer(static_cast<int64_t>(begin_));
++                    if (owner_.observer_) owner_.observer_(begin_, window);
++                    if (owner_.input_.read(bytes_.data(), window) != window)
++                        throw HeaderError(HeaderFailure::Malformed);
++                    loaded_ = true;
++                }
++                std::memcpy(buffer, bytes_.data() + (position - begin_), requested);
++                owner_.input_.setFilePointer(static_cast<int64_t>(position + requested));
++                owner_.check_time();
++                return static_cast<uint32>(requested);
++            }
+             if (owner_.observer_) owner_.observer_(position, requested);
+             const auto actual = owner_.input_.read(buffer, requested);
+             std::memcpy(bytes_.data() + (position - begin_), buffer, actual);
+@@ -101,10 +121,35 @@ private:
+             if (length == unknown) throw HeaderError(HeaderFailure::Unsupported);
+             return length;
+         }
++        // Track number of the block whose payload is [payload, next). Leaves the cursor unspecified.
++        uint64_t block_track(uint64_t payload, uint64_t next) {
++            std::array<unsigned char, 8> raw{};
++            const auto fetch = [&](uint64_t at, unsigned char *out, size_t count) {
++                if (loaded_ && at >= begin_ && at + count <= end_) {
++                    std::memcpy(out, bytes_.data() + (at - begin_), count);
++                    return;
++                }
++                owner_.input_.setFilePointer(static_cast<int64_t>(at));
++                if (owner_.observer_) owner_.observer_(at, count);
++                if (owner_.input_.read(out, count) != count) throw HeaderError(HeaderFailure::Malformed);
++            };
++            if (payload >= next) throw HeaderError(HeaderFailure::Malformed);
++            fetch(payload, raw.data(), 1);
++            unsigned width = 1;
++            while (width <= 8 && !(raw[0] & (0x80 >> (width - 1)))) ++width;
++            if (width > 8 || width > next - payload) throw HeaderError(HeaderFailure::Malformed);
++            if (width > 1) fetch(payload + 1, raw.data() + 1, width - 1);
++            uint32 count = width;
++            uint64 unknown;
++            const auto value = libebml::ReadCodedSizeValue(raw.data(), count, unknown);
++            if (count != width) throw HeaderError(HeaderFailure::Malformed);
++            return value;
++        }
+     private:
+         MatroskaHeaders &owner_;
+         uint64_t begin_, end_;
+         std::array<unsigned char, 12> bytes_{};
++        bool loaded_ = false;
+     };
+ 
+     void check_time() const {
+@@ -141,10 +186,24 @@ private:
+                 throw HeaderError(HeaderFailure::Malformed);
+             const uint64_t next = payload + length;
+             const auto id = static_cast<const libebml::EbmlId &>(*element).GetValue();
++            const bool simple = id == EBML_ID(libmatroska::KaxSimpleBlock).GetValue();
++            if (block_track_ && (simple || id == EBML_ID(libmatroska::KaxBlock).GetValue())) {
++                const bool wanted = cursor.block_track(payload, next) == *block_track_;
++                if (simple && !wanted) {
++                    input_.setFilePointer(static_cast<int64_t>(next));
++                    continue;
++                }
++                if (wanted) group_wanted_ = true;
++            }
+             spans_.push_back({id, begin, payload, next, depth});
+-            if (!element->IsDummy() && descend(id) && length)
++            if (!element->IsDummy() && descend(id) && length) {
++                const bool group = block_track_ && id == EBML_ID(libmatroska::KaxBlockGroup).GetValue();
++                const auto mark = static_cast<std::ptrdiff_t>(spans_.size()) - 1;
++                if (group) group_wanted_ = false;
+                 walk(next, EBML_CONTEXT(element.get()), depth + 1);
+-            else
++                // A group of another track leaves nothing behind, like its SimpleBlock form.
++                if (group && !group_wanted_) spans_.erase(spans_.begin() + mark, spans_.end());
++            } else
+                 input_.setFilePointer(static_cast<int64_t>(next));
+         }
+         check_time();
+@@ -156,6 +215,8 @@ private:
+     ReadObserver observer_;
+     Clock::time_point deadline_;
+     std::vector<ElementSpan> spans_;
++    std::optional<uint64_t> block_track_;
++    bool group_wanted_ = false;
+ };
+ 
+ } // namespace playerhub::native_eval
+diff --git a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h
+index 6de0b4068ecfdbec2b37c4a80eb5d10bd0cade53..b90fbc753bf2ae3fd68adca59bd722e8fbb09520 100644
+--- a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h
++++ b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h
+@@ -46,8 +46,10 @@ struct MetadataCatalogue {
+ class MatroskaMetadata final {
+ public:
+     using ReadObserver = MatroskaHeaders::ReadObserver;
+-    MatroskaMetadata(ReadAtView &input, MetadataLimits limits = {}, ReadObserver observer = {})
+-        : input_(input), limits_(limits), observer_(std::move(observer)) {}
++    /* With block_track the catalogue lists that track's blocks only. */
++    MatroskaMetadata(ReadAtView &input, MetadataLimits limits = {}, ReadObserver observer = {},
++                      std::optional<uint64_t> block_track = std::nullopt)
++        : input_(input), limits_(limits), observer_(std::move(observer)), block_track_(block_track) {}
+ 
+     MetadataCatalogue scan() {
+         if (!limits_.tracks || !limits_.private_per_track || !limits_.private_total
+@@ -55,7 +57,7 @@ public:
+             throw HeaderError(HeaderFailure::Limit);
+         private_bytes_ = 0;
+         deadline_ = Clock::now() + std::chrono::milliseconds(limits_.headers.milliseconds);
+-        spans_ = MatroskaHeaders(input_, limits_.headers, observer_).scan();
++        spans_ = MatroskaHeaders(input_, limits_.headers, observer_, block_track_).scan();
+         const auto doc_type = field(0, EBML_ID(libebml::EDocType).GetValue());
+         if (!doc_type) malformed();
+         const auto document = decode<libebml::EDocType>(*doc_type, 8)->GetValue();
+@@ -251,6 +253,7 @@ private:
+     ReadAtView &input_;
+     MetadataLimits limits_;
+     ReadObserver observer_;
++    std::optional<uint64_t> block_track_;
+     Clock::time_point deadline_;
+     size_t private_bytes_ = 0;
+     std::vector<ElementSpan> spans_;
+diff --git a/modules/demux/mkv/subtitle_source.cpp b/modules/demux/mkv/subtitle_source.cpp
+index 4b818ba63cca4d88ccbec0dcac873961ec1000bd..f6f8b92e5ca2266afcc5ca0335b9dd1cdae38976 100644
+--- a/modules/demux/mkv/subtitle_source.cpp
++++ b/modules/demux/mkv/subtitle_source.cpp
+@@ -66,7 +66,7 @@ static void *RunSubtitleWorker(void *opaque)
+         result->status = VLC_SUBTITLE_REPLAY_ALLOCATION;
+         try
+         {
+-            ReadAtView view(worker.source.fd, {65536, 8388608, 262144});
++            ReadAtView view(worker.source.fd, {65536, 33554432, 4194304});
+             int fd = worker.source.fd; worker.source.fd = -1;
+             if (vlc_close(fd) != 0) throw ReadAtError(PH_READAT_IO);
+             const ReplayGeneration generation{request.input_epoch,request.es_epoch,request.format_epoch,

@@ -1,0 +1,416 @@
+diff --git a/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h b/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h
+index 5c8ed71..bcefcdc 100644
+--- a/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h
++++ b/modules/demux/mkv/subtitle_eval/NativeSubtitleAssSource.h
+@@ -25,6 +25,10 @@ struct AssSourceLimits {
+            total_bytes = 4194304, chunk_bytes = 16384;
+     // Kept header elements and frames of the requested track; other tracks' blocks are not kept.
+     size_t scan_elements = 131072, scan_frames = 65536;
++    // From this file size on, the track's blocks are found through the Cues index when it is
++    // usable, so the cost follows the subtitle track rather than the length of the file.
++    uint64_t index_from_bytes = 8388608;
++    size_t cues_bytes = 4194304;
+     unsigned milliseconds = 10000;
+ };
+ // DEMUX packet ticks before ES-out slave-source normalization, not decoder/system time.
+@@ -115,6 +119,10 @@ private:
+         // A whole-file catalogue of every track's blocks would cap the usable media length.
+         MetadataLimits metadata_limits;
+         metadata_limits.headers.elements = limits_.scan_elements;
++        metadata_limits.index_from_bytes = limits_.index_from_bytes;
++        metadata_limits.cues_bytes = limits_.cues_bytes;
++        metadata_limits.cue_entries = limits_.scan_frames;
++        metadata_limits.chunk_bytes = limits_.chunk_bytes;
+         FrameLimits frame_limits;
+         frame_limits.frames_total = limits_.scan_frames;
+         const auto metadata = MatroskaMetadata(input_, metadata_limits, fence, number).scan();
+diff --git a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h
+index ed45fd6..bf6a8a4 100644
+--- a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h
++++ b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaHeaders.h
+@@ -43,10 +43,13 @@ public:
+     /* With block_track, blocks of other tracks are visited but not recorded, so the
+      * element limit counts what is kept rather than the length of the file. Each
+      * element header is then fetched with a single read of at most 12 bytes; any
+-     * payload bytes in it are used only to decode a block's track number. */
++     * payload bytes in it are used only to decode a block's track number.
++     * With index_only, Clusters are recorded but not entered: the walk reads one header
++     * per top-level element, and the caller locates blocks through the Cues index. */
+     MatroskaHeaders(ReadAtView &input, HeaderLimits limits = {}, ReadObserver observer = {},
+-                     std::optional<uint64_t> block_track = std::nullopt)
+-        : input_(input), limits_(limits), observer_(std::move(observer)), block_track_(block_track) {}
++                     std::optional<uint64_t> block_track = std::nullopt, bool index_only = false)
++        : input_(input), limits_(limits), observer_(std::move(observer)), block_track_(block_track),
++          index_only_(index_only) {}
+ 
+     std::vector<ElementSpan> scan() {
+         if (!limits_.elements || !limits_.depth || !limits_.milliseconds || limits_.milliseconds > 60000)
+@@ -196,7 +199,8 @@ private:
+                 if (wanted) group_wanted_ = true;
+             }
+             spans_.push_back({id, begin, payload, next, depth});
+-            if (!element->IsDummy() && descend(id) && length) {
++            const bool skipped = index_only_ && id == EBML_ID(libmatroska::KaxCluster).GetValue();
++            if (!element->IsDummy() && descend(id) && length && !skipped) {
+                 const bool group = block_track_ && id == EBML_ID(libmatroska::KaxBlockGroup).GetValue();
+                 const auto mark = static_cast<std::ptrdiff_t>(spans_.size()) - 1;
+                 if (group) group_wanted_ = false;
+@@ -216,6 +220,7 @@ private:
+     Clock::time_point deadline_;
+     std::vector<ElementSpan> spans_;
+     std::optional<uint64_t> block_track_;
++    bool index_only_ = false;
+     bool group_wanted_ = false;
+ };
+ 
+diff --git a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h
+index b90fbc7..8e7a98f 100644
+--- a/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h
++++ b/modules/demux/mkv/subtitle_eval/NativeSubtitleMatroskaMetadata.h
+@@ -4,6 +4,7 @@
+ #include "NativeSubtitleMatroskaHeaders.h"
+ #include <ebml/EbmlSubHead.h>
+ #include <matroska/KaxSemantic.h>
++#include <array>
+ #include <cmath>
+ #include <optional>
+ #include <set>
+@@ -15,6 +16,9 @@ namespace playerhub::native_eval {
+ struct MetadataLimits {
+     size_t tracks = 32, private_per_track = 65536, private_total = 262144, codec_id = 128;
+     HeaderLimits headers;
++    // With block_track, a file of at least index_from_bytes is catalogued through its Cues.
++    uint64_t index_from_bytes = UINT64_MAX;
++    size_t cues_bytes = 4194304, cue_entries = 65536, chunk_bytes = 16384;
+ };
+ struct TrackMetadata {
+     uint64_t number = 0, uid = 0, type = 0;
+@@ -46,7 +50,10 @@ struct MetadataCatalogue {
+ class MatroskaMetadata final {
+ public:
+     using ReadObserver = MatroskaHeaders::ReadObserver;
+-    /* With block_track the catalogue lists that track's blocks only. */
++    /* With block_track the catalogue lists that track's blocks only. From
++     * limits.index_from_bytes on they are located through the Cues index instead of by
++     * walking every cluster, and the catalogue then holds only the clusters they are in.
++     * An index that is absent or disagrees with the file falls back to the walk. */
+     MatroskaMetadata(ReadAtView &input, MetadataLimits limits = {}, ReadObserver observer = {},
+                       std::optional<uint64_t> block_track = std::nullopt)
+         : input_(input), limits_(limits), observer_(std::move(observer)), block_track_(block_track) {}
+@@ -55,53 +62,23 @@ public:
+         if (!limits_.tracks || !limits_.private_per_track || !limits_.private_total
+             || !limits_.codec_id || limits_.private_per_track > limits_.private_total)
+             throw HeaderError(HeaderFailure::Limit);
+-        private_bytes_ = 0;
+         deadline_ = Clock::now() + std::chrono::milliseconds(limits_.headers.milliseconds);
+-        spans_ = MatroskaHeaders(input_, limits_.headers, observer_, block_track_).scan();
+-        const auto doc_type = field(0, EBML_ID(libebml::EDocType).GetValue());
+-        if (!doc_type) malformed();
+-        const auto document = decode<libebml::EDocType>(*doc_type, 8)->GetValue();
+-        if (document != "matroska" && document != "webm") throw HeaderError(HeaderFailure::Unsupported);
+-        const auto segment = std::find_if(spans_.begin(), spans_.end(), [](const ElementSpan &span) {
+-            return span.depth == 0 && span.id == EBML_ID(libmatroska::KaxSegment).GetValue();
+-        });
+-        if (segment == spans_.end()) malformed();
+-        const auto segment_child = [&](const ElementSpan &span) {
+-            return span.depth == segment->depth + 1 && span.begin >= segment->payload && span.end <= segment->end;
+-        };
+-        MetadataCatalogue result;
+-        std::set<uint64_t> numbers, uids;
+-        bool info_found = false, tracks_found = false;
+-        for (size_t i = 0; i < spans_.size(); ++i) {
+-            check_time();
+-            const auto &span = spans_[i];
+-            if (!segment_child(span)) continue;
+-            if (span.id == EBML_ID(libmatroska::KaxInfo).GetValue()) {
+-                if (info_found) malformed();
+-                info_found = true;
+-                if (const auto scale = field(i, EBML_ID(libmatroska::KaxTimecodeScale).GetValue()))
+-                    result.timestamp_scale_ns = scalar<libmatroska::KaxTimecodeScale>(*scale);
+-                if (!result.timestamp_scale_ns) malformed();
+-            } else if (span.id == EBML_ID(libmatroska::KaxTracks).GetValue()) {
+-                if (tracks_found) malformed();
+-                tracks_found = true;
+-                for (size_t j = i + 1; j < spans_.size() && spans_[j].depth > span.depth; ++j) {
+-                    if (spans_[j].depth != span.depth + 1
+-                        || spans_[j].id != EBML_ID(libmatroska::KaxTrackEntry).GetValue()) continue;
+-                    if (result.tracks.size() >= limits_.tracks) throw HeaderError(HeaderFailure::Limit);
+-                    auto track = read_track(j);
+-                    if (!numbers.insert(track.number).second || !uids.insert(track.uid).second) malformed();
+-                    result.tracks.push_back(std::move(track));
+-                }
+-            } else if (span.id == EBML_ID(libmatroska::KaxAttachments).GetValue()) {
+-                result.attachments_present = true;
++        if (block_track_ && input_.snapshot_size() >= limits_.index_from_bytes) {
++            try {
++                if (auto indexed = scan_indexed()) return std::move(*indexed);
++            } catch (const HeaderError &error) {
++                // The walk below decides whether the file itself is malformed or unsupported.
++                if (error.reason == HeaderFailure::Limit) throw;
+             }
+         }
+-        if (!info_found || !tracks_found || result.tracks.empty()) malformed();
++        spans_ = MatroskaHeaders(input_, limits_.headers, observer_, block_track_).scan();
++        MetadataCatalogue result;
++        const auto segment = read_segment(result);
+         for (size_t i = 0; i < spans_.size(); ++i) {
+             check_time();
+             const auto &cluster = spans_[i];
+-            if (!segment_child(cluster) || cluster.id != EBML_ID(libmatroska::KaxCluster).GetValue()) continue;
++            if (!segment_child(segment, cluster) || cluster.id != EBML_ID(libmatroska::KaxCluster).GetValue())
++                continue;
+             const auto time = field(i, EBML_ID(libmatroska::KaxClusterTimecode).GetValue());
+             if (!time) malformed();
+             const auto cluster_index = result.clusters.size();
+@@ -140,6 +117,251 @@ private:
+     void check_time() const {
+         if (Clock::now() >= deadline_) throw HeaderError(HeaderFailure::Limit);
+     }
++    static bool segment_child(const ElementSpan &segment, const ElementSpan &span) {
++        return span.depth == segment.depth + 1 && span.begin >= segment.payload && span.end <= segment.end;
++    }
++
++    // Document type, Info, Tracks and Attachments of the scanned spans; returns the Segment.
++    ElementSpan read_segment(MetadataCatalogue &result) {
++        private_bytes_ = 0;
++        const auto doc_type = field(0, EBML_ID(libebml::EDocType).GetValue());
++        if (!doc_type) malformed();
++        const auto document = decode<libebml::EDocType>(*doc_type, 8)->GetValue();
++        if (document != "matroska" && document != "webm") throw HeaderError(HeaderFailure::Unsupported);
++        const auto found = std::find_if(spans_.begin(), spans_.end(), [](const ElementSpan &span) {
++            return span.depth == 0 && span.id == EBML_ID(libmatroska::KaxSegment).GetValue();
++        });
++        if (found == spans_.end()) malformed();
++        const ElementSpan segment = *found;
++        std::set<uint64_t> numbers, uids;
++        bool info_found = false, tracks_found = false;
++        for (size_t i = 0; i < spans_.size(); ++i) {
++            check_time();
++            const auto &span = spans_[i];
++            if (!segment_child(segment, span)) continue;
++            if (span.id == EBML_ID(libmatroska::KaxInfo).GetValue()) {
++                if (info_found) malformed();
++                info_found = true;
++                if (const auto scale = field(i, EBML_ID(libmatroska::KaxTimecodeScale).GetValue()))
++                    result.timestamp_scale_ns = scalar<libmatroska::KaxTimecodeScale>(*scale);
++                if (!result.timestamp_scale_ns) malformed();
++            } else if (span.id == EBML_ID(libmatroska::KaxTracks).GetValue()) {
++                if (tracks_found) malformed();
++                tracks_found = true;
++                for (size_t j = i + 1; j < spans_.size() && spans_[j].depth > span.depth; ++j) {
++                    if (spans_[j].depth != span.depth + 1
++                        || spans_[j].id != EBML_ID(libmatroska::KaxTrackEntry).GetValue()) continue;
++                    if (result.tracks.size() >= limits_.tracks) throw HeaderError(HeaderFailure::Limit);
++                    auto track = read_track(j);
++                    if (!numbers.insert(track.number).second || !uids.insert(track.uid).second) malformed();
++                    result.tracks.push_back(std::move(track));
++                }
++            } else if (span.id == EBML_ID(libmatroska::KaxAttachments).GetValue()) {
++                result.attachments_present = true;
++            }
++        }
++        if (!info_found || !tracks_found || result.tracks.empty()) malformed();
++        return segment;
++    }
++
++    struct CueEntry {
++        uint64_t cluster, relative;
++        bool operator<(const CueEntry &other) const {
++            return cluster != other.cluster ? cluster < other.cluster : relative < other.relative;
++        }
++        bool operator==(const CueEntry &other) const {
++            return cluster == other.cluster && relative == other.relative;
++        }
++    };
++    struct RawField { uint32_t id; size_t payload, end; };
++    // Index elements by ID; CueRelativePosition is absent from older libmatroska headers.
++    enum : uint32_t {
++        CuesId = 0x1c53bb6b, CuePointId = 0xbb, CueTrackPositionsId = 0xb7, CueTrackId = 0xf7,
++        CueClusterPositionId = 0xf1, CueRelativePositionId = 0xf0
++    };
++
++    // Element ID with its length marker, the form EbmlId::GetValue() reports.
++    static uint32_t raw_id(const unsigned char *data, size_t available, size_t &used) {
++        size_t width = 1;
++        while (width <= 4 && available && !(data[0] & (0x80 >> (width - 1)))) ++width;
++        if (width > 4 || width > available) malformed();
++        uint32_t id = 0;
++        for (size_t i = 0; i < width; ++i) id = (id << 8) | data[i];
++        used += width;
++        return id;
++    }
++    // Variable-length integer without its marker. An all-ones element size is unknown.
++    static uint64_t raw_vint(const unsigned char *data, size_t available, size_t &used, bool element_size) {
++        size_t width = 1;
++        while (width <= 8 && available && !(data[0] & (0x80 >> (width - 1)))) ++width;
++        if (width > 8 || width > available) malformed();
++        uint64_t value = data[0] & (0xff >> width);
++        for (size_t i = 1; i < width; ++i) value = (value << 8) | data[i];
++        if (element_size && value == (uint64_t{1} << (7 * width)) - 1)
++            throw HeaderError(HeaderFailure::Unsupported);
++        used += width;
++        return value;
++    }
++    static RawField raw_field(const std::vector<unsigned char> &bytes, size_t at, size_t end) {
++        size_t used = 0;
++        const uint32_t id = raw_id(bytes.data() + at, end - at, used);
++        const uint64_t length = raw_vint(bytes.data() + at + used, end - at - used, used, true);
++        if (length > end - at - used) malformed();
++        return {id, at + used, at + used + static_cast<size_t>(length)};
++    }
++    static uint64_t raw_uint(const std::vector<unsigned char> &bytes, const RawField &value) {
++        if (value.end - value.payload > 8) malformed();
++        uint64_t result = 0;
++        for (size_t i = value.payload; i < value.end; ++i) result = (result << 8) | bytes[i];
++        return result;
++    }
++
++    void fetch(uint64_t at, unsigned char *out, size_t count) {
++        check_time();
++        input_.setFilePointer(static_cast<int64_t>(at));
++        if (observer_) observer_(at, count);
++        if (input_.read(out, count) != count) malformed();
++        check_time();
++    }
++    // One element header inside [at, parent_end), fetched with a single read.
++    ElementSpan header_at(uint64_t at, uint64_t parent_end, size_t depth) {
++        if (at >= parent_end) malformed();
++        std::array<unsigned char, 12> bytes{};
++        const size_t window = static_cast<size_t>(std::min<uint64_t>(bytes.size(), parent_end - at));
++        fetch(at, bytes.data(), window);
++        size_t used = 0;
++        const uint32_t id = raw_id(bytes.data(), window, used);
++        const uint64_t length = raw_vint(bytes.data() + used, window - used, used, true);
++        if (length > parent_end - at - used) malformed();
++        return {id, at, at + used, at + used + length, depth};
++    }
++    uint64_t track_of(const ElementSpan &block) {
++        std::array<unsigned char, 8> bytes{};
++        const size_t window = static_cast<size_t>(std::min<uint64_t>(bytes.size(), block.end - block.payload));
++        if (!window) malformed();
++        fetch(block.payload, bytes.data(), window);
++        size_t used = 0;
++        return raw_vint(bytes.data(), window, used, false);
++    }
++
++    // Cluster and in-cluster offsets the index gives for the requested track, in file order.
++    std::optional<std::vector<CueEntry>> read_cues(const ElementSpan &cues) {
++        std::vector<unsigned char> bytes(static_cast<size_t>(cues.end - cues.payload));
++        for (size_t done = 0; done < bytes.size();) {
++            const size_t length = std::min(limits_.chunk_bytes, bytes.size() - done);
++            fetch(cues.payload + done, bytes.data() + done, length);
++            done += length;
++        }
++        std::vector<CueEntry> entries;
++        for (size_t at = 0; at < bytes.size();) {
++            check_time();
++            const auto point = raw_field(bytes, at, bytes.size());
++            at = point.end;
++            if (point.id != CuePointId) continue;
++            for (size_t inner = point.payload; inner < point.end;) {
++                const auto positions = raw_field(bytes, inner, point.end);
++                inner = positions.end;
++                if (positions.id != CueTrackPositionsId) continue;
++                std::optional<uint64_t> track, cluster, relative;
++                for (size_t leaf = positions.payload; leaf < positions.end;) {
++                    const auto value = raw_field(bytes, leaf, positions.end);
++                    leaf = value.end;
++                    if (value.id == CueTrackId) track = raw_uint(bytes, value);
++                    else if (value.id == CueClusterPositionId) cluster = raw_uint(bytes, value);
++                    else if (value.id == CueRelativePositionId) relative = raw_uint(bytes, value);
++                }
++                if (track != block_track_) continue;
++                // Without the in-cluster offset the whole cluster would have to be walked.
++                if (!cluster || !relative) return std::nullopt;
++                if (entries.size() >= limits_.cue_entries) throw HeaderError(HeaderFailure::Limit);
++                entries.push_back({*cluster, *relative});
++            }
++        }
++        std::sort(entries.begin(), entries.end());
++        entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
++        return entries;
++    }
++
++    // The cluster's Timestamp, when it precedes the cluster's blocks.
++    std::optional<uint64_t> cluster_timestamp(const ElementSpan &cluster) {
++        uint64_t at = cluster.payload;
++        for (size_t seen = 0; seen < 16 && at < cluster.end; ++seen) {
++            const auto child = header_at(at, cluster.end, cluster.depth + 1);
++            if (child.id == EBML_ID(libmatroska::KaxClusterTimecode).GetValue())
++                return scalar<libmatroska::KaxClusterTimecode>(child);
++            if (child.id == EBML_ID(libmatroska::KaxSimpleBlock).GetValue()
++                || child.id == EBML_ID(libmatroska::KaxBlockGroup).GetValue()) break;
++            at = child.end;
++        }
++        return std::nullopt;
++    }
++
++    std::optional<MetadataCatalogue> scan_indexed() {
++        spans_ = MatroskaHeaders(input_, limits_.headers, observer_, block_track_, true).scan();
++        MetadataCatalogue result;
++        const auto segment = read_segment(result);
++        std::optional<ElementSpan> cues;
++        std::vector<ElementSpan> clusters; // In file order, as walked.
++        for (const auto &span : spans_) {
++            if (!segment_child(segment, span)) continue;
++            if (span.id == EBML_ID(libmatroska::KaxCluster).GetValue()) clusters.push_back(span);
++            else if (span.id == CuesId) {
++                if (cues) return std::nullopt;
++                cues = span;
++            }
++        }
++        if (!cues || cues->end - cues->payload > limits_.cues_bytes) return std::nullopt;
++        const auto entries = read_cues(*cues);
++        if (!entries || entries->empty()) return std::nullopt;
++        for (const auto &entry : *entries) {
++            check_time();
++            if (entry.cluster > segment.end - segment.payload) return std::nullopt;
++            const uint64_t begin = segment.payload + entry.cluster;
++            const auto cluster = std::lower_bound(clusters.begin(), clusters.end(), begin,
++                [](const ElementSpan &span, uint64_t value) { return span.begin < value; });
++            if (cluster == clusters.end() || cluster->begin != begin
++                || entry.relative >= cluster->end - cluster->payload) return std::nullopt;
++            if (result.clusters.empty() || result.clusters.back().span.begin != begin) {
++                const auto ticks = cluster_timestamp(*cluster);
++                if (!ticks) return std::nullopt;
++                result.clusters.push_back({*cluster, *ticks});
++            }
++            const size_t cluster_index = result.clusters.size() - 1;
++            const auto element = header_at(cluster->payload + entry.relative, cluster->end, cluster->depth + 1);
++            if (element.id == EBML_ID(libmatroska::KaxSimpleBlock).GetValue()) {
++                if (track_of(element) != *block_track_) return std::nullopt;
++                result.blocks.push_back({element, cluster_index, std::nullopt});
++            } else if (element.id == EBML_ID(libmatroska::KaxBlockGroup).GetValue()) {
++                std::optional<ElementSpan> block, duration;
++                bool extra = false;
++                size_t children = 0;
++                for (uint64_t at = element.payload; at < element.end;) {
++                    if (++children > 64) return std::nullopt;
++                    const auto child = header_at(at, element.end, element.depth + 1);
++                    at = child.end;
++                    if (child.id == EBML_ID(libmatroska::KaxBlock).GetValue()) {
++                        if (block) malformed();
++                        block = child;
++                    } else if (child.id == EBML_ID(libmatroska::KaxBlockDuration).GetValue()) {
++                        if (duration) malformed();
++                        duration = child;
++                    } else if (child.id != 0xbf && child.id != 0xec) {
++                        extra = true; // As in the walk: Global CRC/Void are not codec dependencies.
++                    }
++                }
++                if (!block) malformed();
++                if (track_of(*block) != *block_track_) return std::nullopt;
++                GroupMetadata group{element, *block, cluster_index, std::nullopt, extra};
++                if (duration) group.duration_ticks = scalar<libmatroska::KaxBlockDuration>(*duration);
++                result.blocks.push_back({*block, cluster_index, result.groups.size()});
++                result.groups.push_back(std::move(group));
++            } else {
++                return std::nullopt;
++            }
++        }
++        check_time();
++        return result;
++    }
+ 
+     std::optional<ElementSpan> field(size_t parent, uint32_t id) const {
+         std::optional<ElementSpan> result;

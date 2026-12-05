@@ -1,0 +1,13 @@
+diff --git a/contrib/src/gsm/rules.mak b/contrib/src/gsm/rules.mak
+index 7b93c70e77f6eb420bda85e8ff74264b4e4fa19b..6c2eb06efc5fa7b62c401c2e9f769348fe8514d8 100644
+--- a/contrib/src/gsm/rules.mak
++++ b/contrib/src/gsm/rules.mak
+@@ -20,6 +20,8 @@ gsm: gsm-$(GSM_MAJVERSION)-pl$(GSM_MINVERSION).tar.gz .sum-gsm
+ 	sed -i.orig 's,GSM_INSTALL_INC =,GSM_INSTALL_INC ?=,' "$(UNPACK_DIR)/Makefile"
+ 	sed -i.orig 's,GSM_INSTALL_MAN =,GSM_INSTALL_MAN ?=,' "$(UNPACK_DIR)/Makefile"
+ 	# use the default make rules (use CPPFLAGS)
++	# Retain cross-target flags while appending the codec's own definitions.
++	sed -i.orig 's,^CFLAGS[[:space:]]*=,CFLAGS +=,' "$(UNPACK_DIR)/Makefile"
+ 	sed -i.orig 's,^.c.o:,#.c.o:,' "$(UNPACK_DIR)/Makefile"
+ 	sed -i.orig 's,^		$$(CC),#		$$(CC),' "$(UNPACK_DIR)/Makefile"
+ 	sed -i.orig 's,^		@-mv,#		@-mv,' "$(UNPACK_DIR)/Makefile"

@@ -11,6 +11,9 @@ Public App Store support, privacy, and marketing pages for Playerhub.
 The public source mirror is:
 `https://github.com/noahyao1024/playerhub-support`
 
+[`vlckit/`](vlckit/) holds the source patches and build recipe for the VLCKit
+framework that Playerhub ships (LGPL-2.1-or-later). It is not part of the site.
+
 ## Local Development
 
 ```bash

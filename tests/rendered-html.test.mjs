@@ -15,8 +15,11 @@ test("exports the public App Store pages with production metadata", async () => 
     exportedPage("privacy/index.html"),
   ]);
 
-  assert.match(home, /<title>Playerhub for Apple TV<\/title>/);
+  assert.match(home, /<title>Playerhub for Apple TV, iPhone and iPad<\/title>/);
   assert.match(home, /The cinema you already own\./);
+  assert.match(home, /Apple TV, iPhone and iPad/);
+  assert.match(home, /Also on iPhone and iPad/);
+  assert.match(home, /Save to this device/);
   assert.match(home, /No account/);
   assert.match(home, /No media uploads/);
 
@@ -27,6 +30,20 @@ test("exports the public App Store pages with production metadata", async () => 
   assert.match(privacy, /<title>Privacy Policy \| Playerhub<\/title>/);
   assert.match(privacy, /TMDb/);
   assert.match(privacy, /OpenSubtitles/);
+  assert.match(privacy, /Keychain credentials may survive/);
+  assert.match(privacy, /does not sync your library through iCloud/);
+  assert.match(privacy, /iPhone, and iPad/);
+  assert.match(support, /iPhone and iPad/);
+  assert.match(support, /Known limitations\./);
+  assert.match(support, /There is no iCloud sync\./);
+  assert.match(support, /don(?:'|&#x27;|&apos;)t find DLNA servers on their own/);
+  assert.match(support, /Picture in Picture and AirPlay work with some video formats/);
+  assert.match(support, /4K and HDR playback depend on the file/);
+  assert.match(support, /Downloading a stream on iPhone or iPad can be slow/);
+  assert.match(
+    support,
+    /https:\/\/github\.com\/noahyao1024\/playerhub-support\/tree\/main\/vlckit/,
+  );
   assert.match(privacy, /does not use it for analytics, advertising, profiling, or tracking/i);
 });
 
@@ -61,6 +78,8 @@ test("does not publish placeholders, private test data, or Personal features", a
   ).join("\n");
 
   assert.doesNotMatch(pages, /REQUIRED_|TODO|PLACEHOLDER/i);
+  assert.doesNotMatch(pages, /\bbeta\b/i);
+  assert.doesNotMatch(pages, /CloudKit|Sync and Backup|Delete cloud library/i);
   assert.doesNotMatch(pages, /Noahs-Mac|10\.161\.|SMB_PASSWORD/i);
   assert.doesNotMatch(
     pages,

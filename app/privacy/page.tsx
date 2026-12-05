@@ -18,11 +18,11 @@ export default function PrivacyPage() {
           <p className="eyebrow">Privacy policy</p>
           <h1>Your library is not our business.</h1>
           <p>
-            Playerhub is designed to play media from servers you control. We do
+            Playerhub plays media you select on Apple TV, iPhone, and iPad, including files and servers you control. We do
             not operate an account system, advertising network, or analytics
             service.
           </p>
-          <time dateTime="2026-07-29">Effective July 29, 2026</time>
+          <time dateTime="2026-12-05">Updated December 5, 2026</time>
         </header>
 
         <div className="policy-summary">
@@ -35,13 +35,27 @@ export default function PrivacyPage() {
         </div>
 
         <section>
-          <h2>1. Information stored on your Apple TV</h2>
+          <h2>1. Information stored on your device</h2>
           <p>
             Server addresses, share settings, playback progress, subtitle
-            preferences, and app preferences are stored locally on your Apple
-            TV. Server usernames and passwords are stored using Apple&apos;s
+            preferences, favorites, and app preferences are stored locally.
+            Server credentials and service API keys are stored using Apple&apos;s
             Keychain services. This information is used only to provide the
             features you request.
+          </p>
+          <p>
+            On iPhone and iPad, opening a Files reference retains a device-local
+            access bookmark. Copy video to app and Save to this device create
+            explicit local copies, excluded from backup. App copies and Downloads
+            are managed separately from disposable streaming caches. Download
+            records retain source identity, progress, version checks and local
+            checksums, not a developer-hosted copy of your video. Eligible
+            anonymous downloads can use system background transfers;
+            credential-bearing downloads require foreground access.
+          </p>
+          <p>
+            Playerhub does not sync your library through iCloud. Each device
+            keeps its own library, servers, watch progress and settings.
           </p>
           <p>
             Playerhub does not send this local information to the developer and
@@ -65,7 +79,7 @@ export default function PrivacyPage() {
             If you use artwork matching, Playerhub sends title text derived
             from a filename to The Movie Database (TMDb) and receives matching
             metadata and artwork. If you use subtitle search, Playerhub sends a
-            title or non-personal file fingerprint to OpenSubtitles and
+            title or file fingerprint to OpenSubtitles and
             receives available subtitle results.
           </p>
           <p>
@@ -93,6 +107,13 @@ export default function PrivacyPage() {
               </a>
             </li>
           </ul>
+          <p>
+            Picture in Picture keeps the active playback engine. Video AirPlay
+            requires your explicit action for an eligible input; the receiver
+            must reach the original media address. Local files, app-local bridges
+            and custom-authentication URLs are not forwarded by this path. No
+            automatic relay or video conversion is started.
+          </p>
         </section>
 
         <section>
@@ -112,8 +133,10 @@ export default function PrivacyPage() {
             Because the developer does not receive your app data, there is no
             developer-held profile to retain or delete. You can remove a saved
             server inside Playerhub to delete its saved configuration and
-            credential. Deleting Playerhub from Apple TV removes the app&apos;s
-            remaining local data according to tvOS behavior.
+            credential. Removing a library entry or device copy does not delete
+            the original media. App deletion follows the platform&apos;s local
+            data behavior, but Keychain credentials may survive; remove saved
+            credentials in the app first if you no longer want them retained.
           </p>
           <p>
             Third-party services control their own retention practices. Use the
@@ -126,7 +149,7 @@ export default function PrivacyPage() {
           <p>
             Playerhub does not knowingly collect personal information from
             children or anyone else. The app plays media selected from a server
-            configured by the device owner.
+            or file location configured by the device owner.
           </p>
         </section>
 

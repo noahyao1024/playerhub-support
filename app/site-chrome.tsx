@@ -28,8 +28,8 @@ export function SiteFooter() {
         <a href="mailto:hi@noahyao.me">hi@noahyao.me</a>
       </div>
       <p className="copyright">
-        Copyright {new Date().getFullYear()} Playerhub. Apple TV is a trademark
-        of Apple Inc.
+        Copyright {new Date().getFullYear()} Playerhub. Apple TV, iPhone and
+        iPad are trademarks of Apple Inc.
       </p>
     </footer>
   );

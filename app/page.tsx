@@ -3,9 +3,9 @@ import Link from "next/link";
 import { SiteFooter, SiteHeader } from "./site-chrome";
 
 export const metadata: Metadata = {
-  title: "Playerhub for Apple TV",
+  title: "Playerhub for Apple TV, iPhone and iPad",
   description:
-    "A refined Apple TV player for the movies and shows stored on your own NAS or computer.",
+    "A refined player for Apple TV, iPhone and iPad for the movies and shows stored on your own NAS or computer.",
 };
 
 export default function Home() {
@@ -21,8 +21,8 @@ export default function Home() {
           <h1>The cinema you already own.</h1>
           <p className="hero-lede">
             Playerhub brings the movies and shows on your NAS or computer to
-            Apple TV, in their original quality and without uploading your
-            library.
+            Apple TV, iPhone and iPad, in their original quality and without
+            uploading your library.
           </p>
           <div className="hero-actions">
             <Link className="button button-primary" href="/support">
@@ -101,6 +101,39 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="feature-section shell">
+        <div className="section-heading">
+          <p className="eyebrow">Also on iPhone and iPad</p>
+          <h2>The same library, in your hand.</h2>
+        </div>
+        <div className="feature-grid">
+          <article className="feature-card">
+            <span className="feature-number">01</span>
+            <h3>Files and servers</h3>
+            <p>
+              Open videos from the Files app, or connect the same SMB, WebDAV
+              or DLNA servers you use on Apple TV.
+            </p>
+          </article>
+          <article className="feature-card">
+            <span className="feature-number">02</span>
+            <h3>Watch offline</h3>
+            <p>
+              Tap Save to this device before you leave, then play the video
+              without a connection.
+            </p>
+          </article>
+          <article className="feature-card">
+            <span className="feature-number">03</span>
+            <h3>Keep it playing</h3>
+            <p>
+              Use Picture in Picture or background audio while you switch to
+              other apps, where the video format allows it.
+            </p>
+          </article>
+        </div>
+      </section>
+
       <section className="manifesto shell">
         <p className="eyebrow">A private path to the big screen</p>
         <blockquote>
@@ -109,7 +142,7 @@ export default function Home() {
         </blockquote>
         <p>
           It is a player for files you own and servers you control. Server
-          credentials and playback history stay on your Apple TV.
+          credentials and playback history stay on your device.
         </p>
       </section>
 

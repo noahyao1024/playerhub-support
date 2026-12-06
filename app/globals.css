@@ -556,6 +556,20 @@ h3 {
   color: var(--muted);
 }
 
+.limit-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.limit-list li {
+  max-width: 860px;
+  padding-block: 22px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
 .support-grid {
   display: grid;
   gap: 1px;
